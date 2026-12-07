@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa de pozos</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<style>
+  :root {
+    --bg: #f3f5f2;
+    --panel: #ffffff;
+    --ink: #1c2a26;
+    --muted: #62726c;
+    --line: #d9e0dc;
+    --accent: #0b6e5f;
+    --accent-ink: #ffffff;
+    --pin: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14201c;
+      --panel: #1b2a25;
+      --ink: #e6efeb;
+      --muted: #9bb0a8;
+      --line: #2c3f38;
+      --accent: #3fb59f;
+      --accent-ink: #0c1a16;
+      --pin: #fb923c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+  }
+  #side {
+    width: 340px;
+    max-width: 100%;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    z-index: 1000;
+    min-height: 0;
+  }
+  #side header { padding: 16px 16px 6px; }
+  h1 { font-size: 1.15rem; margin: 0 0 2px; }
+  #status { font-size: .85rem; color: var(--muted); margin: 0; }
+  #search {
+    width: calc(100% - 32px);
+    margin: 8px 16px 8px;
+    padding: 10px 12px;
+    font-size: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  input:focus-visible, button:focus-visible, li:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .tools { display: flex; gap: 6px; padding: 0 16px 10px; flex-wrap: wrap; }
+  .tools button {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    font-size: .85rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .tools button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+  }
+  .tools button:disabled { opacity: .5; cursor: default; }
+  .panel {
+    display: none;
+    margin: 0 16px 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: .88rem;
+    max-height: 38vh;
+    overflow-y: auto;
+  }
+  .panel.on { display: block; }
+  .panel p { margin: 0 0 8px; color: var(--muted); }
+  .panel label { display: block; font-size: .8rem; color: var(--muted); margin: 6px 0 2px; }
+  .panel input[type=text] {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: .92rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .row { display: flex; gap: 6px; }
+  .row > div { flex: 1; min-width: 0; }
+  .btn {
+    padding: 8px 12px;
+    font-size: .85rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  #medidas { list-style: none; margin: 0 0 4px; padding: 0; }
+  #medidas li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  #medidas li small { width: 100%; color: var(--muted); font-size: .76rem; }
+  #total small { font-weight: 400; color: var(--muted); font-size: .8rem; }
+  .panel select {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: .92rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--ink);
+    margin-bottom: 8px;
+  }
+  .aviso { color: #b45309; font-size: .8rem; margin-top: 4px; }
+  .panel p.nota { font-size: .75rem; margin: 8px 0 0; }
+  #medidas li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #medidas li span:last-child { color: var(--muted); white-space: nowrap; }
+  #total { font-weight: 600; font-size: 1rem; margin-top: 6px; }
+  #msg { color: var(--accent); font-size: .82rem; min-height: 1.1em; margin-top: 6px; }
+  #results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 80px;
+    border-top: 1px solid var(--line);
+  }
+  #results li {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    font-size: .92rem;
+  }
+  #results li:hover { background: var(--bg); }
+  #results li small { display: block; color: var(--muted); font-size: .78rem; }
+  #results .empty { color: var(--muted); cursor: default; }
+  #upload {
+    display: none;
+    margin: 0 16px 12px;
+    padding: 12px;
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    font-size: .85rem;
+    color: var(--muted);
+  }
+  #upload input { margin-top: 8px; max-width: 100%; }
+  #map { flex: 1; min-width: 0; }
+  #map.modo { cursor: crosshair; }
+  .leaflet-interactive { cursor: pointer; }
+  #map.modo .leaflet-interactive { cursor: crosshair; }
+  .popup-name { font-weight: 600; font-size: 1rem; margin-bottom: 4px; }
+  .popup-desc { font-size: .85rem; max-height: 140px; overflow: auto; margin-bottom: 6px; }
+  .popup-coords { font-size: .8rem; color: #555; }
+  .popup-link { display: inline-block; margin-top: 6px; font-size: .85rem; }
+  .popup-del { margin-top: 8px; font-size: .8rem; cursor: pointer; }
+  .seg {
+    background: #fff;
+    color: #1c2a26;
+    border: 1px solid #0b6e5f;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    width: auto !important;
+    height: auto !important;
+    transform: translate(-50%, -50%);
+  }
+  .pt-label {
+    background: #0b6e5f;
+    color: #fff;
+    border: 0;
+    border-radius: 50%;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 1px 5px;
+    box-shadow: none;
+  }
+  .pt-label::before { display: none; }
+  @media (max-width: 720px) {
+    body { flex-direction: column-reverse; }
+    #side { width: 100%; height: 50%; border-right: 0; border-top: 1px solid var(--line); overflow-y: auto; }
+    #map { height: 50%; flex: none; }
+    .panel { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<aside id="side">
+  <header>
+    <h1>Mapa de pozos</h1>
+    <p id="status">Cargando pozos…</p>
+  </header>
+  <input id="search" type="search" placeholder="Buscar pozo por nombre" autocomplete="off" aria-label="Buscar pozo por nombre" disabled>
+
+  <div class="tools">
+    <button id="btnMedir" aria-pressed="false" disabled>Medir distancia</button>
+    <button id="btnAgregar" aria-pressed="false" disabled>Agregar pozo</button>
+    <button id="btnExportar" disabled>Descargar KMZ</button>
+  </div>
+
+  <div id="panelMedir" class="panel">
+    <p>Haz clic en pozos (o en cualquier punto del mapa) en el orden que quieras.</p>
+    <label for="modoRuta">Tipo de distancia</label>
+    <select id="modoRuta">
+      <option value="foot">Por caminos y brechas</option>
+      <option value="car">Por carretera (auto)</option>
+      <option value="recta">Línea recta</option>
+    </select>
+    <ul id="medidas"></ul>
+    <div id="total"></div>
+    <div id="medidaAviso" class="aviso"></div>
+    <p class="nota">Rutas calculadas con datos de OpenStreetMap. Solo incluye los caminos que estén dibujados ahí.</p>
+    <div class="actions">
+      <button class="btn" id="medirDeshacer">Quitar último</button>
+      <button class="btn" id="medirLimpiar">Limpiar</button>
+    </div>
+  </div>
+
+  <div id="panelAgregar" class="panel">
+    <p>Haz clic en el mapa para ubicar el pozo, o escribe las coordenadas.</p>
+    <label for="nNombre">Nombre</label>
+    <input type="text" id="nNombre" placeholder="Ej. Pozo 245">
+    <div class="row">
+      <div>
+        <label for="nLat">Latitud</label>
+        <input type="text" id="nLat" inputmode="decimal" placeholder="19.123456">
+      </div>
+      <div>
+        <label for="nLng">Longitud</label>
+        <input type="text" id="nLng" inputmode="decimal" placeholder="-98.123456">
+      </div>
+    </div>
+    <label for="nDesc">Descripción (opcional)</label>
+    <input type="text" id="nDesc">
+    <div class="actions">
+      <button class="btn primary" id="nGuardar">Guardar pozo</button>
+      <button class="btn" id="nCancelar">Cancelar</button>
+    </div>
+    <div id="msg" role="status"></div>
+  </div>
+
+  <div id="upload">
+    No pude cargar <b>pozos.kmz</b> automáticamente. Selecciona el archivo desde tu equipo:
+    <br><input id="file" type="file" accept=".kmz,.kml">
+  </div>
+  <ul id="results"></ul>
+</aside>
+<div id="map"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+// ====== CONFIGURACIÓN ======
+const ARCHIVO_KMZ = "pozos.kmz";      // nombre del archivo en tu repositorio
+const MAX_RESULTADOS = 60;             // máximo de resultados en la lista de búsqueda
+const CLAVE_GUARDADO = "pozos_agregados_v1";
+const CARPETA_NUEVOS = "Agregados";
+// ===========================
+
+const map = L.map("map", { preferCanvas: true }).setView([19.4, -99.1], 5);
+
+const calles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: "&copy; Colaboradores de OpenStreetMap"
+}).addTo(map);
+const satelite = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 19,
+  attribution: "Imágenes &copy; Esri"
+});
+L.control.layers({ "Calles": calles, "Satélite": satelite }).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
+
+const cluster = L.markerClusterGroup({
+  chunkedLoading: true,
+  maxClusterRadius: 50,
+  disableClusteringAtZoom: 16
+});
+map.addLayer(cluster);
+
+const $ = id => document.getElementById(id);
+const $status = $("status"), $search = $("search"), $results = $("results"), $upload = $("upload");
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+let pozos = [];      // todos: del KMZ + agregados
+let nuevos = [];     // solo agregados (se guardan en el navegador)
+let modo = null;     // null | "medir" | "agregar"
+let contador = 0;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const quitarHtml = s => new DOMParser().parseFromString(s || "", "text/html").body.textContent.trim();
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const fmtDist = m => m < 1000 ? Math.round(m).toLocaleString("es-MX") + " m" : (m / 1000).toLocaleString("es-MX", { maximumFractionDigits: 3 }) + " km";
+
+/* ---------- Lectura del KMZ ---------- */
+async function leerKml(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const esZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (!esZip) return new TextDecoder("utf-8").decode(bytes);
+  const zip = await JSZip.loadAsync(buffer);
+  const kmls = zip.file(/\.kml$/i);
+  if (!kmls.length) throw new Error("El KMZ no contiene un archivo .kml");
+  const principal = kmls.find(f => /(^|\/)doc\.kml$/i.test(f.name)) || kmls[0];
+  return principal.async("string");
+}
+
+function hijoTexto(el, tag) {
+  const n = el.getElementsByTagName(tag)[0];
+  return n ? n.textContent.trim() : "";
+}
+
+function carpetaDe(el) {
+  let p = el.parentNode;
+  while (p && p.nodeType === 1) {
+    if (p.tagName === "Folder") {
+      for (const c of p.children) if (c.tagName === "name") return c.textContent.trim();
+    }
+    p = p.parentNode;
+  }
+  return "";
+}
+
+function extraerPozos(kmlTexto) {
+  const xml = new DOMParser().parseFromString(kmlTexto, "application/xml");
+  if (xml.getElementsByTagName("parsererror").length) throw new Error("El KML no es válido");
+  const lista = [];
+  for (const pm of xml.getElementsByTagName("Placemark")) {
+    const punto = pm.getElementsByTagName("Point")[0];
+    if (!punto) continue;
+    const coords = hijoTexto(punto, "coordinates").split(/[\s]+/)[0].split(",");
+    const lng = parseFloat(coords[0]), lat = parseFloat(coords[1]);
+    if (!isFinite(lat) || !isFinite(lng)) continue;
+
+    const extra = [];
+    for (const d of pm.getElementsByTagName("Data")) {
+      const v = hijoTexto(d, "value");
+      if (v) extra.push([d.getAttribute("name"), v]);
+    }
+    for (const d of pm.getElementsByTagName("SimpleData")) {
+      if (d.textContent.trim()) extra.push([d.getAttribute("name"), d.textContent.trim()]);
+    }
+    lista.push({
+      id: "k" + (contador++),
+      nombre: hijoTexto(pm, "name") || "Sin nombre",
+      desc: quitarHtml(hijoTexto(pm, "description")),
+      extra, lat, lng,
+      carpeta: carpetaDe(pm),
+      nuevo: false
+    });
+  }
+  return lista;
+}
+
+/* ---------- Marcadores y popups ---------- */
+function contenidoPopup(p) {
+  const filas = p.extra.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
+  return `
+    <div class="popup-name">${esc(p.nombre)}</div>
+    ${p.carpeta ? `<div class="popup-coords">${esc(p.carpeta)}</div>` : ""}
+    ${p.desc ? `<div class="popup-desc">${esc(p.desc)}</div>` : ""}
+    ${filas ? `<div class="popup-desc">${filas}</div>` : ""}
+    <div class="popup-coords">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}</div>
+    <a class="popup-link" target="_blank" rel="noopener"
+       href="https://www.google.com/maps?q=${p.lat},${p.lng}">Abrir en Google Maps</a>
+    ${p.nuevo ? `<br><button class="popup-del" onclick="eliminarNuevo('${p.id}')">Eliminar este pozo</button>` : ""}`;
+}
+
+function abrirPopup(p) {
+  L.popup({ maxWidth: 280, offset: [0, -4] })
+    .setLatLng([p.lat, p.lng])
+    .setContent(contenidoPopup(p))
+    .openOn(map);
+}
+
+function crearMarcador(p) {
+  const m = L.circleMarker([p.lat, p.lng], {
+    radius: p.nuevo ? 7 : 6,
+    color: "#ffffff",
+    weight: 1.5,
+    fillColor: p.nuevo ? css("--accent") : css("--pin"),
+    fillOpacity: .95,
+    bubblingMouseEvents: false
+  });
+  m.on("click", () => {
+    if (modo === "medir") agregarPuntoMedida(p.lat, p.lng, p.nombre);
+    else if (modo === "agregar") return;
+    else abrirPopup(p);
+  });
+  p.marker = m;
+  return m;
+}
+
+function actualizarEstado() {
+  const extra = nuevos.length ? ` (${nuevos.length} agregados)` : "";
+  $status.textContent = `${pozos.length.toLocaleString("es-MX")} pozos${extra}`;
+}
+
+function dibujar(base) {
+  cluster.clearLayers();
+  pozos = base.concat(nuevos);
+  cluster.addLayers(pozos.map(crearMarcador));
+  if (pozos.length) map.fitBounds(cluster.getBounds().pad(0.1));
+  actualizarEstado();
+  ["search", "btnMedir", "btnAgregar", "btnExportar"].forEach(i => $(i).disabled = false);
+  mostrarResultados($search.value);
+}
+
+/* ---------- Búsqueda ---------- */
+function mostrarResultados(texto) {
+  const q = norm(texto.trim());
+  $results.innerHTML = "";
+  const aviso = t => {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = t;
+    $results.appendChild(li);
+  };
+  if (!q) return aviso("Escribe para buscar un pozo.");
+  const hallados = [];
+  for (const p of pozos) {
+    if (norm(p.nombre).includes(q)) {
+      hallados.push(p);
+      if (hallados.length >= MAX_RESULTADOS) break;
+    }
+  }
+  if (!hallados.length) return aviso("Sin resultados.");
+  for (const p of hallados) {
+    const li = document.createElement("li");
+    li.tabIndex = 0;
+    li.innerHTML = `${esc(p.nombre)}<small>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</small>`;
+    const ir = () => cluster.zoomToShowLayer(p.marker, () => {
+      if (modo === "medir") agregarPuntoMedida(p.lat, p.lng, p.nombre);
+      else abrirPopup(p);
+    });
+    li.addEventListener("click", ir);
+    li.addEventListener("keydown", e => { if (e.key === "Enter") ir(); });
+    $results.appendChild(li);
+  }
+}
+
+/* ---------- Modos ---------- */
+function ponerModo(nuevoModo) {
+  modo = (modo === nuevoModo) ? null : nuevoModo;
+  $("btnMedir").setAttribute("aria-pressed", modo === "medir");
+  $("btnAgregar").setAttribute("aria-pressed", modo === "agregar");
+  $("panelMedir").classList.toggle("on", modo === "medir");
+  $("panelAgregar").classList.toggle("on", modo === "agregar");
+  $("map").classList.toggle("modo", modo !== null);
+  if (modo !== null) map.closePopup();
+  if (modo !== "agregar") quitarTemporal();
+}
+$("btnMedir").addEventListener("click", () => ponerModo("medir"));
+$("btnAgregar").addEventListener("click", () => ponerModo("agregar"));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && modo) ponerModo(modo); });
+
+map.on("click", e => {
+  if (modo === "medir") agregarPuntoMedida(e.latlng.lat, e.latlng.lng, "Punto en el mapa");
+  else if (modo === "agregar") elegirUbicacion(e.latlng.lat, e.latlng.lng);
+});
+
+/* ---------- Medir distancias ---------- */
+let medida = [];                       // [{lat, lng, nombre}]
+const capaMedida = L.layerGroup().addTo(map);
+const cacheRutas = new Map();
+let turnoMedida = 0;
+const letra = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+const SERVICIO = { foot: "routed-foot", car: "routed-car" };
+
+// Pide una ruta por caminos al servidor público de OpenStreetMap (FOSSGIS)
+async function pedirRuta(perfil, a, b) {
+  const key = `${perfil}|${a.lat},${a.lng}|${b.lat},${b.lng}`;
+  if (cacheRutas.has(key)) return cacheRutas.get(key);
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const url = `https://routing.openstreetmap.de/${SERVICIO[perfil]}/route/v1/driving/` +
+      `${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    if (d.code !== "Ok" || !d.routes || !d.routes.length) throw new Error(d.code || "sin ruta");
+    const rt = d.routes[0], w = d.waypoints;
+    const res = {
+      dist: rt.distance,
+      geom: rt.geometry.coordinates.map(c => [c[1], c[0]]),
+      fueraA: w[0].distance, fueraB: w[1].distance,
+      snapA: [w[0].location[1], w[0].location[0]],
+      snapB: [w[1].location[1], w[1].location[0]]
+    };
+    cacheRutas.set(key, res);
+    return res;
+  } finally { clearTimeout(t); }
+}
+
+function agregarPuntoMedida(lat, lng, nombre) {
+  medida.push({ lat, lng, nombre });
+  dibujarMedida();
+}
+
+async function dibujarMedida() {
+  const turno = ++turnoMedida;
+  const perfil = $("modoRuta").value;           // recta | foot | car
+  const hayRuta = perfil !== "recta";
+  if (hayRuta && medida.length > 1) $("total").textContent = "Calculando ruta…";
+
+  // Calcula todos los tramos (en paralelo)
+  const tramos = await Promise.all(medida.slice(1).map(async (b, k) => {
+    const a = medida[k];
+    const recta = map.distance([a.lat, a.lng], [b.lat, b.lng]);
+    let ruta = null, error = false;
+    if (hayRuta) {
+      try { ruta = await pedirRuta(perfil, a, b); } catch (e) { error = true; }
+    }
+    return { a, b, recta, ruta, error };
+  }));
+  if (turno !== turnoMedida) return;            // llegó una medición más reciente
+
+  capaMedida.clearLayers();
+  const lista = $("medidas");
+  lista.innerHTML = "";
+  let total = 0, totalRecta = 0, fallos = 0;
+
+  medida.forEach((pt, i) => {
+    L.circleMarker([pt.lat, pt.lng], {
+      radius: 4, color: "#0b6e5f", fillColor: "#fff", fillOpacity: 1, weight: 2, interactive: false
+    }).bindTooltip(letra(i), { permanent: true, direction: "top", offset: [0, -4], className: "pt-label" })
+      .addTo(capaMedida);
+
+    const li = document.createElement("li");
+    if (i === 0) {
+      li.innerHTML = `<span>${letra(i)}. ${esc(pt.nombre)}</span><span>inicio</span>`;
+      lista.appendChild(li);
+      return;
+    }
+    const t = tramos[i - 1];
+    const fuera = t.ruta ? t.ruta.fueraA + t.ruta.fueraB : 0;
+    const dist = t.ruta ? t.ruta.dist + fuera : t.recta;
+    total += dist;
+    totalRecta += t.recta;
+    if (t.error) fallos++;
+
+    let medio;
+    if (t.ruta) {
+      L.polyline(t.ruta.geom, { color: "#0b6e5f", weight: 4, opacity: .9, interactive: false }).addTo(capaMedida);
+      // tramos fuera de camino (del pozo al camino más cercano)
+      L.polyline([[t.a.lat, t.a.lng], t.ruta.snapA], { color: "#0b6e5f", weight: 2, dashArray: "3 5", interactive: false }).addTo(capaMedida);
+      L.polyline([t.ruta.snapB, [t.b.lat, t.b.lng]], { color: "#0b6e5f", weight: 2, dashArray: "3 5", interactive: false }).addTo(capaMedida);
+      medio = t.ruta.geom[Math.floor(t.ruta.geom.length / 2)];
+    } else {
+      L.polyline([[t.a.lat, t.a.lng], [t.b.lat, t.b.lng]], {
+        color: t.error ? "#c2410c" : "#0b6e5f", weight: 3, dashArray: "6 6", interactive: false
+      }).addTo(capaMedida);
+      medio = [(t.a.lat + t.b.lat) / 2, (t.a.lng + t.b.lng) / 2];
+    }
+    L.marker(medio, { interactive: false, icon: L.divIcon({ className: "seg", html: fmtDist(dist) }) }).addTo(capaMedida);
+
+    let detalle = "";
+    if (t.ruta) detalle = `En línea recta: ${fmtDist(t.recta)}` + (fuera > 30 ? ` · incluye ${fmtDist(fuera)} fuera de camino` : "");
+    else if (t.error) detalle = "No se encontró ruta; se muestra en línea recta";
+    li.innerHTML = `<span>${letra(i)}. ${esc(pt.nombre)}</span><span>${fmtDist(dist)}</span>` +
+      (detalle ? `<small>${detalle}</small>` : "");
+    lista.appendChild(li);
+  });
+
+  if (medida.length > 1) {
+    $("total").innerHTML = `Total: ${fmtDist(total)}` +
+      (hayRuta ? `<br><small>En línea recta: ${fmtDist(totalRecta)}</small>` : "");
+  } else {
+    $("total").textContent = "";
+  }
+  $("medidaAviso").textContent = fallos
+    ? `En ${fallos} tramo(s) no se pudo calcular la ruta (sin conexión al servicio o sin camino cercano).`
+    : "";
+}
+$("medirDeshacer").addEventListener("click", () => { medida.pop(); dibujarMedida(); });
+$("medirLimpiar").addEventListener("click", () => { medida = []; dibujarMedida(); });
+$("modoRuta").addEventListener("change", () => dibujarMedida());
+
+/* ---------- Agregar pozos ---------- */
+let temporal = null;
+function quitarTemporal() {
+  if (temporal) { map.removeLayer(temporal); temporal = null; }
+}
+function elegirUbicacion(lat, lng) {
+  $("nLat").value = lat.toFixed(6);
+  $("nLng").value = lng.toFixed(6);
+  quitarTemporal();
+  temporal = L.circleMarker([lat, lng], {
+    radius: 9, color: css("--accent"), weight: 3, fillColor: "#fff", fillOpacity: .6, interactive: false
+  }).addTo(map);
+  $("nNombre").focus();
+}
+
+function leerNumero(s) { return parseFloat(String(s).trim().replace(",", ".")); }
+
+// Permite pegar "lat, lng" completo en el campo de latitud
+$("nLat").addEventListener("input", e => {
+  const m = e.target.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (m) { $("nLat").value = m[1]; $("nLng").value = m[2]; }
+});
+
+function guardarNuevos() {
+  try {
+    localStorage.setItem(CLAVE_GUARDADO, JSON.stringify(nuevos.map(p => ({
+      id: p.id, nombre: p.nombre, desc: p.desc, lat: p.lat, lng: p.lng
+    }))));
+    return true;
+  } catch (e) { return false; }
+}
+function cargarNuevos() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(CLAVE_GUARDADO) || "[]");
+    return arr.map(o => ({
+      id: o.id, nombre: o.nombre, desc: o.desc || "", extra: [],
+      lat: o.lat, lng: o.lng, carpeta: CARPETA_NUEVOS, nuevo: true
+    }));
+  } catch (e) { return []; }
+}
+
+function mensaje(t, error) {
+  const el = $("msg");
+  el.textContent = t;
+  el.style.color = error ? "#b91c1c" : "";
+}
+
+$("nGuardar").addEventListener("click", () => {
+  const lat = leerNumero($("nLat").value), lng = leerNumero($("nLng").value);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return mensaje("Revisa las coordenadas: latitud entre -90 y 90, longitud entre -180 y 180.", true);
+  }
+  const p = {
+    id: "n" + Date.now(),
+    nombre: $("nNombre").value.trim() || "Pozo nuevo " + (nuevos.length + 1),
+    desc: $("nDesc").value.trim(),
+    extra: [], lat, lng, carpeta: CARPETA_NUEVOS, nuevo: true
+  };
+  nuevos.push(p);
+  pozos.push(p);
+  cluster.addLayer(crearMarcador(p));
+  const guardado = guardarNuevos();
+  actualizarEstado();
+  quitarTemporal();
+  ["nNombre", "nLat", "nLng", "nDesc"].forEach(i => $(i).value = "");
+  mensaje(guardado ? "Pozo guardado en este navegador." : "Pozo agregado, pero este navegador no permite guardarlo. Descarga el KMZ para conservarlo.", !guardado);
+  mostrarResultados($search.value);
+});
+$("nCancelar").addEventListener("click", () => ponerModo("agregar"));
+
+function eliminarNuevo(id) {
+  const p = nuevos.find(x => x.id === id);
+  if (!p) return;
+  cluster.removeLayer(p.marker);
+  nuevos = nuevos.filter(x => x.id !== id);
+  pozos = pozos.filter(x => x.id !== id);
+  guardarNuevos();
+  map.closePopup();
+  actualizarEstado();
+  mostrarResultados($search.value);
+}
+
+/* ---------- Exportar KMZ ---------- */
+const xml = s => String(s).replace(/[<>&'"]/g, c => ({ "<":"&lt;", ">":"&gt;", "&":"&amp;", "'":"&apos;", '"':"&quot;" }[c]));
+
+function construirKml(lista) {
+  const grupos = new Map();
+  for (const p of lista) {
+    const c = p.carpeta || "Pozos";
+    if (!grupos.has(c)) grupos.set(c, []);
+    grupos.get(c).push(p);
+  }
+  let out = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Pozos</name>\n';
+  for (const [carpeta, items] of grupos) {
+    out += `<Folder><name>${xml(carpeta)}</name>\n`;
+    for (const p of items) {
+      out += `<Placemark><name>${xml(p.nombre)}</name>`;
+      if (p.desc) out += `<description>${xml(p.desc)}</description>`;
+      if (p.extra && p.extra.length) {
+        out += "<ExtendedData>" + p.extra.map(([k, v]) => `<Data name="${xml(k)}"><value>${xml(v)}</value></Data>`).join("") + "</ExtendedData>";
+      }
+      out += `<Point><coordinates>${p.lng},${p.lat},0</coordinates></Point></Placemark>\n`;
+    }
+    out += "</Folder>\n";
+  }
+  return out + "</Document></kml>";
+}
+
+$("btnExportar").addEventListener("click", async () => {
+  const btn = $("btnExportar");
+  btn.disabled = true;
+  btn.textContent = "Generando…";
+  try {
+    const zip = new JSZip();
+    zip.file("doc.kml", construirKml(pozos));
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pozos.kmz";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Descargar KMZ";
+  }
+});
+
+/* ---------- Arranque ---------- */
+async function procesar(buffer) {
+  try {
+    $status.textContent = "Procesando…";
+    const lista = extraerPozos(await leerKml(buffer));
+    if (!lista.length) throw new Error("No encontré puntos en el archivo");
+    $upload.style.display = "none";
+    nuevos = cargarNuevos();
+    dibujar(lista);
+  } catch (e) {
+    $status.textContent = "Error: " + e.message;
+    $upload.style.display = "block";
+  }
+}
+
+async function cargarInicial() {
+  try {
+    const r = await fetch(ARCHIVO_KMZ);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    await procesar(await r.arrayBuffer());
+  } catch (e) {
+    $status.textContent = "No se encontró " + ARCHIVO_KMZ;
+    $upload.style.display = "block";
+  }
+}
+
+$search.addEventListener("input", e => mostrarResultados(e.target.value));
+$("file").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  if (f) await procesar(await f.arrayBuffer());
+});
+
+cargarInicial();
+</script>
+</body>
+</html>
