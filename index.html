@@ -82,6 +82,17 @@
     border-color: var(--accent);
   }
   .tools button:disabled { opacity: .5; cursor: default; }
+  .opt { display: block; padding: 0 16px 10px; font-size: .85rem; color: var(--muted); cursor: pointer; }
+  .opt input { margin-right: 6px; vertical-align: middle; }
+  .etq {
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1c2a26;
+    text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 0 0 4px #fff;
+    pointer-events: none;
+  }
+  .etq.nuevo { color: #0b6e5f; }
   .panel {
     display: none;
     margin: 0 16px 10px;
@@ -220,6 +231,8 @@
     <button id="btnExportar" disabled>Descargar KMZ</button>
   </div>
 
+  <label class="opt"><input type="checkbox" id="chkNombres" checked>Mostrar nombres al acercar el mapa</label>
+
   <div id="panelMedir" class="panel">
     <p>Haz clic en pozos (o en cualquier punto del mapa) en el orden que quieras.</p>
     <label for="modoRuta">Tipo de distancia</label>
@@ -235,6 +248,7 @@
     <div class="actions">
       <button class="btn" id="medirDeshacer">Quitar último</button>
       <button class="btn" id="medirLimpiar">Limpiar</button>
+      <button class="btn" id="medirGoogle">Abrir ruta en Google Maps</button>
     </div>
   </div>
 
@@ -423,6 +437,7 @@ function dibujar(base) {
   cluster.addLayers(pozos.map(crearMarcador));
   if (pozos.length) map.fitBounds(cluster.getBounds().pad(0.1));
   actualizarEstado();
+  setTimeout(actualizarEtiquetas, 800);
   ["search", "btnMedir", "btnAgregar", "btnExportar"].forEach(i => $(i).disabled = false);
   mostrarResultados($search.value);
 }
@@ -459,6 +474,31 @@ function mostrarResultados(texto) {
     $results.appendChild(li);
   }
 }
+
+/* ---------- Etiquetas con el nombre ---------- */
+const ZOOM_ETIQUETAS = 15;     // desde este nivel de zoom se muestran los nombres
+const MAX_ETIQUETAS = 400;     // máximo de nombres a la vez en pantalla
+const capaEtiquetas = L.layerGroup().addTo(map);
+
+function actualizarEtiquetas() {
+  capaEtiquetas.clearLayers();
+  if (!$("chkNombres").checked || map.getZoom() < ZOOM_ETIQUETAS) return;
+  const area = map.getBounds().pad(0.05);
+  let n = 0;
+  for (const p of pozos) {
+    if (!p.marker || !area.contains([p.lat, p.lng])) continue;
+    if (cluster.getVisibleParent(p.marker) !== p.marker) continue;   // omite los que están dentro de un grupo
+    L.marker([p.lat, p.lng], {
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({ className: "etq" + (p.nuevo ? " nuevo" : ""), html: esc(p.nombre), iconSize: null, iconAnchor: [-9, 9] })
+    }).addTo(capaEtiquetas);
+    if (++n >= MAX_ETIQUETAS) break;
+  }
+}
+map.on("moveend", actualizarEtiquetas);
+cluster.on("animationend", actualizarEtiquetas);
+$("chkNombres").addEventListener("change", actualizarEtiquetas);
 
 /* ---------- Modos ---------- */
 function ponerModo(nuevoModo) {
@@ -597,6 +637,16 @@ async function dibujarMedida() {
 $("medirDeshacer").addEventListener("click", () => { medida.pop(); dibujarMedida(); });
 $("medirLimpiar").addEventListener("click", () => { medida = []; dibujarMedida(); });
 $("modoRuta").addEventListener("change", () => dibujarMedida());
+$("medirGoogle").addEventListener("click", () => {
+  if (medida.length < 2) { $("medidaAviso").textContent = "Marca al menos dos puntos para abrir la ruta."; return; }
+  const pts = medida.map(p => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`);
+  const viaje = $("modoRuta").value === "foot" ? "walking" : "driving";
+  const intermedios = pts.slice(1, -1);
+  let url = `https://www.google.com/maps/dir/?api=1&origin=${pts[0]}&destination=${pts[pts.length - 1]}&travelmode=${viaje}`;
+  if (intermedios.length) url += "&waypoints=" + intermedios.slice(0, 9).map(encodeURIComponent).join("%7C");
+  window.open(url, "_blank", "noopener");
+  if (intermedios.length > 9) $("medidaAviso").textContent = "Google Maps acepta hasta 9 paradas intermedias; se enviaron las primeras 9.";
+});
 
 /* ---------- Agregar pozos ---------- */
 let temporal = null;
@@ -659,6 +709,7 @@ $("nGuardar").addEventListener("click", () => {
   nuevos.push(p);
   pozos.push(p);
   cluster.addLayer(crearMarcador(p));
+  actualizarEtiquetas();
   const guardado = guardarNuevos();
   actualizarEstado();
   quitarTemporal();
@@ -672,11 +723,13 @@ function eliminarNuevo(id) {
   const p = nuevos.find(x => x.id === id);
   if (!p) return;
   cluster.removeLayer(p.marker);
+  p.marker = null;
   nuevos = nuevos.filter(x => x.id !== id);
   pozos = pozos.filter(x => x.id !== id);
   guardarNuevos();
   map.closePopup();
   actualizarEstado();
+  actualizarEtiquetas();
   mostrarResultados($search.value);
 }
 
